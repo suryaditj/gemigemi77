@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Analisa Chart</title>
+<style>
+  body{font-family:sans-serif;background:#0f1218;color:#eee;max-width:520px;margin:auto;padding:16px}
+  input,select,button,textarea{width:100%;padding:12px;margin:6px 0;border-radius:8px;border:1px solid #333;background:#1a1f2b;color:#eee;font-size:16px;box-sizing:border-box}
+  button{background:#f5b301;color:#000;font-weight:bold;border:0}
+  img{max-width:100%;border-radius:8px;margin:6px 0}
+  pre{white-space:pre-wrap;background:#1a1f2b;padding:12px;border-radius:8px}
+  small{color:#999}
+</style>
+</head>
+<body>
+<h2>📊 Analisa Chart</h2>
+
+<input id="url" value="https://garinc.my.id/v1/chat/completions">
+<input id="key" type="password" placeholder="API Key">
+<input id="model" value="gpt-6.1-luna">
+<small>Key hanya disimpan di browser ini.</small>
+
+<select id="pair">
+  <option>XAUUSD</option>
+  <option>BTCUSD</option>
+</select>
+
+<input id="file" type="file" accept="image/*" multiple>
+<small>Boleh pilih beberapa foto (multi timeframe).</small>
+<div id="preview"></div>
+
+<button id="btn">Analisa</button>
+<pre id="out">Hasil muncul di sini.</pre>
+
+<script>
+const $ = id => document.getElementById(id);
+let images = [];
+
+// Simpan pengaturan
+["url","key","model"].forEach(id=>{
+  const v = localStorage.getItem("pc_"+id);
+  if(v) $(id).value = v;
+  $(id).addEventListener("input",()=>localStorage.setItem("pc_"+id,$(id).value));
+});
+
+// Baca foto jadi base64
+$("file").addEventListener("change", async e=>{
+  images = []; $("preview").innerHTML = "";
+  for(const f of e.target.files){
+    const b64 = await new Promise(r=>{
+      const fr = new FileReader();
+      fr.onload = ()=>r(fr.result);
+      fr.readAsDataURL(f);
+    });
+    images.push(b64);
+    $("preview").innerHTML += `<img src="${b64}">`;
+  }
+});
+
+$("btn").onclick = async ()=>{
+  if(!images.length) return $("out").textContent = "Pilih foto chart dulu.";
+  if(!$("key").value) return $("out").textContent = "Isi API key dulu.";
+
+  const pair = $("pair").value;
+  const prompt =
+`Kamu analis trading. Analisa ${images.length} chart ${pair} (SMC/SNR/SND/FVG/BOS).
+Jika chart milik pair lain, balas persis: Pair berbeda, cocokan pair anda.
+Pilih arah tegas BUY atau SELL (dilarang WAIT).
+Format jawaban:
+SINYAL: BUY/SELL
+Timeframe: ...
+Entry: ...
+SL: ...
+TP1: ...
+TP2: ...
+TP3: ...
+Catatan entry: 2 kalimat (tunggu konfirmasi apa, batal jika apa).
+Probabilitas: ...%
+Alasan: 1 kalimat per timeframe, dari besar ke kecil.
+Gunakan bahasa Indonesia sederhana untuk trader pemula.`;
+
+  const content = [{type:"text",text:prompt}];
+  images.forEach((img,i)=>{
+    content.push({type:"text",text:`Chart TF #${i+1}:`});
+    content.push({type:"image_url",image_url:{url:img}});
+  });
+
+  $("btn").disabled = true;
+  $("out").textContent = "🔎 Sedang menganalisa...";
+  try{
+    const res = await fetch($("url").value,{
+      method:"POST",
+      headers:{
+        "Content-Type":"application/json",
+        "Authorization":"Bearer "+$("key").value.trim()
+      },
+      body:JSON.stringify({
+        model:$("model").value.trim(),
+        messages:[{role:"user",content}]
+      })
+    });
+    const data = await res.json();
+    if(!res.ok) throw new Error(JSON.stringify(data));
+    $("out").textContent =
+      data.choices[0].message.content +
+      "\n\n⚠️ Ini hanya analisa, bukan akurasi pasti.";
+  }catch(err){
+    $("out").textContent = "Gagal: " + err.message;
+  }
+  $("btn").disabled = false;
+};
+</script>
+</body>
+</html>
